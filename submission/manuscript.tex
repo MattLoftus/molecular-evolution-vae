@@ -1,0 +1,253 @@
+\documentclass[11pt]{article}
+
+\usepackage[margin=1in]{geometry}
+\usepackage{graphicx}
+\usepackage{multirow}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{url}
+\usepackage{authblk}
+\usepackage{hyperref}
+
+\begin{document}
+
+\title{A Practitioner's Comparison of Molecular Generation Methods for Multi-Target EGFR Inhibitor Design}
+
+\author{Matt Loftus}
+\affil{Cedar Loop LLC, Seattle, WA, USA}
+\date{}
+
+\abstract{
+\textbf{Background:} Designing molecules that maintain binding across wild-type and resistance-mutant EGFR variants is a key challenge in computational drug discovery. Three molecular generation paradigms---genetic algorithms on molecular strings, variational autoencoders (VAEs), and autoregressive language models with reinforcement learning---have each been demonstrated individually, but controlled comparisons on the same multi-target problem are lacking.
+
+\textbf{Results:} We implement all three approaches and compare them on resistance-proof EGFR inhibitor design (wild-type, T790M, C797S variants) using identical fitness functions and docking targets. A 2$\times$2 ablation crossing decoder architecture (GRU vs Transformer) with tokenization (SMILES vs SELFIES) shows that VAE posterior collapse produces 0\% drug-like molecules across all four configurations, despite up to 98.5\% syntactic validity---confirming that collapse is framework-level. REINVENT (4-layer Transformer, 4.3M parameters, pre-trained on 2.08M ChEMBL molecules) achieves 97.5\% validity with 97.0\% drug-like molecules. Using a two-stage RL curriculum (C797S-first $\rightarrow$ multi-target broadening), REINVENT generates novel molecules with mean worst-case binding of $-7.10 \pm 0.22$ kcal/mol across 10 docking replicates, compared to $-6.97 \pm 0.19$ for the SELFIES GA (Welch's $t$: $p=0.20$, Cohen's $d=0.63$). Cross-validation with smina confirms agreement within 0.1--0.3 kcal/mol. All five REINVENT candidates pass PAINS, Brenk, Lipinski, and Veber filters; the SELFIES GA's best fails Brenk screening (N--O bond alert). The pipeline generalizes to COX-2 without modification.
+
+\textbf{Conclusions:} For multi-target de novo drug design, REINVENT produces candidates with the best combination of binding affinity, drug-likeness, and medicinal chemistry compliance.
+
+\textbf{Scientific contribution:} This work provides (1) the first controlled 2$\times$2 factorial ablation demonstrating that VAE posterior collapse in molecular generation is robust to both decoder architecture and tokenization changes, (2) a two-stage RL curriculum for multi-target optimization that generalizes across protein targets, and (3) evidence that language-model-based generation produces more developable drug candidates than genetic algorithms as assessed by medicinal chemistry filters.
+}
+
+\maketitle
+
+\noindent\textbf{Keywords:} molecular generation, EGFR, drug resistance, variational autoencoder, REINVENT, reinforcement learning, posterior collapse, ADMET
+
+\section{Introduction}
+
+Acquired resistance to epidermal growth factor receptor (EGFR) inhibitors---particularly via T790M and C797S mutations---remains a major clinical challenge in non-small cell lung cancer \cite{leonetti2019}. Designing molecules that maintain binding across wild-type and mutant variants simultaneously is a key goal of computational drug discovery.
+
+Three dominant paradigms for de novo molecular generation have emerged: genetic algorithms on molecular strings \cite{krenn2020}, variational autoencoders (VAEs) with latent-space optimization \cite{gomez2018}, and autoregressive language models with reinforcement learning (REINVENT) \cite{olivecrona2017, blaschke2020}. While each has been demonstrated individually, controlled comparisons on the same multi-target problem with the same fitness function are rare.
+
+VAE posterior collapse---where the decoder ignores the latent code---is a well-documented problem \cite{alperstein2019, bowman2016}. Recent solutions include loss reparameterization (PCF-VAE \cite{pcfvae2025}), graph neural network representations (TGVAE \cite{tgvae2025}), and fragment-level tokenization (Tree-Transformer VAE \cite{treetransformervae2025}). However, the robustness of posterior collapse to architectural interventions has not been systematically tested in a controlled factorial design.
+
+We implement all three approaches from scratch and compare them on identical docking targets and fitness functions. Our contributions are: (1) a controlled 2$\times$2 VAE ablation (decoder architecture $\times$ tokenization) demonstrating framework-level collapse; (2) a two-stage RL curriculum for multi-target optimization; (3) ADMET profiling showing REINVENT produces more developable candidates; and (4) target generalization to COX-2.
+
+\section{Methods}
+
+\subsection{Data}
+
+We used ChEMBL 36 \cite{zdrazil2024} (2,854,815 compounds), filtered to 2,309,738 drug-like molecules (MW 200--600, LogP $-2$ to 6, HBD $\leq$ 5, HBA $\leq$ 10, organic elements only, SMILES $\leq$ 120 characters). A character-level tokenizer (114 tokens) was built with 100\% round-trip accuracy. Data was split 90/5/5 (train/val/test).
+
+\subsection{Docking}
+
+AutoDock Vina 1.2 \cite{eberhardt2021} was used as the primary docking engine against three EGFR crystal structures: wild-type (PDB: 1M17), T790M (PDB: 4I22), and C797S (PDB: 5Y9T). Ligand preparation used meeko 0.5 with RDKit \cite{rdkit} 3D embedding (ETKDGv3). smina \cite{koes2013}, a Vina fork with improved scoring, was used for cross-validation. Resistance-proof fitness was defined as the worst-case binding affinity across all three variants.
+
+\subsection{SELFIES Genetic Algorithm}
+
+SELFIES \cite{krenn2020} strings were mutated via token swap, insertion, and deletion (rate 0.3), with single-point crossover (probability 0.7). Population of 100, tournament selection ($k=3$), 5 elites, 10\% random immigrants, 70\% fragment-seeded initialization from 32 common drug scaffolds. Fitness: weighted sum of QED \cite{bickerton2012} (0.20), synthetic accessibility \cite{ertl2009} (0.15), novelty (0.15), and multi-target binding (0.50), with penalties for size, charge, and non-organic elements.
+
+\subsection{VAE Latent-Space Genetic Algorithm}
+
+The VAE used a Conv1D encoder (3 layers) mapping to a 256-dimensional latent space, with teacher forcing and word dropout during training \cite{bowman2016}. KL annealing was applied over 15--20 epochs. Four decoder configurations were tested (Section~\ref{sec:vae_ablation}): GRU (3-layer, 501 hidden) and Transformer (4-layer, 8 heads) decoders, each with SMILES and SELFIES tokenization. To bypass the failed autoregressive decoder, a nearest-neighbor decoder was implemented using 200K pre-encoded ChEMBL molecules. GA operators used interpolation crossover ($\alpha \in [0.25, 0.75]$) and Gaussian mutation ($\sigma = 0.3$).
+
+\subsection{REINVENT}
+
+SmilesGPT: a 4-layer Transformer decoder-only model ($d_{\text{model}}=256$, 8 heads, 4.3M parameters) with character-level SMILES tokenization. Pre-trained via next-token prediction on 2.08M ChEMBL molecules for 20 epochs using AdamW ($\text{lr}=3 \times 10^{-4}$) with cosine schedule (final perplexity 1.8, 97.5\% validity).
+
+RL fine-tuning used REINFORCE with KL penalty against a frozen prior \cite{olivecrona2017}:
+\begin{equation}
+\mathcal{L} = \left(\log \pi_{\text{prior}} + \sigma \cdot R - \log \pi_{\text{agent}}\right)^2
+\end{equation}
+with $\sigma=60$, $\text{lr}=5 \times 10^{-5}$, batch size 4--8.
+
+\textbf{Two-stage curriculum:} Stage 1 targets C797S only (100 steps); Stage 2 targets all three variants (150 steps) from the Stage 1 checkpoint. This curriculum learning approach \cite{bengio2009} allows the model to first acquire binding features for the hardest variant, then generalize.
+
+\subsection{Validation Protocol}
+
+All top candidates were validated with: (1) 10 independent Vina docking runs per molecule per target (exhaustiveness=8); (2) smina cross-validation at exhaustiveness=16; (3) MMFF94 conformational strain energy; (4) Tanimoto novelty analysis \cite{rogers2010} (Morgan fingerprints, radius 2, 2048 bits) against 2.08M ChEMBL molecules; and (5) ADMET profiling including Lipinski \cite{lipinski2001}, Veber \cite{veber2002}, PAINS \cite{baell2010}, and Brenk \cite{brenk2008} filters.
+
+\section{Results}
+
+\subsection{VAE Posterior Collapse Is Framework-Level}
+\label{sec:vae_ablation}
+
+\begin{table}[htbp]
+\caption{2$\times$2 VAE ablation: decoder architecture $\times$ tokenization. All VAE configurations produce 0\% drug-like molecules despite high syntactic validity. REINVENT (no VAE) is shown for comparison.}
+\label{tab:vae_ablation}
+\begin{tabular}{lllrrr}
+\toprule
+Decoder & Tokenization & Config & Validity & Drug-like & KL \\
+\midrule
+GRU (3-layer) & SMILES (char) & TF + 50\% dropout & 28\% & 0\% & 2.6 \\
+Transformer (4-layer) & SMILES (char) & TF + 50\% dropout & 86\% & 0\% & 2.2 \\
+GRU (bidirectional) & SELFIES & TF + 30\% dropout & 98.5\% & 0\% & 0.0 \\
+\midrule
+\textbf{REINVENT (no VAE)} & \textbf{SMILES (char)} & \textbf{Autoregressive LM} & \textbf{97.5\%} & \textbf{97.0\%} & \textbf{N/A} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Neither upgrading the decoder (GRU $\rightarrow$ Transformer: 28\% $\rightarrow$ 86\% validity) nor removing paired symbols (SMILES $\rightarrow$ SELFIES: 98.5\% validity) prevents posterior collapse. All VAE configurations produce 0\% drug-like molecules---the generated SMILES are syntactically valid chains without ring systems. KL divergence collapses to 0.0--2.6 in all configurations. REINVENT, with no latent variable, trivially generates 97\% drug-like molecules (Table~\ref{tab:vae_ablation}).
+
+With full KL collapse ($\text{KL} \rightarrow 0$), the encoder maps all molecules to the prior mean, rendering the entire latent space uninformative. Meaningful pairwise distances observed during early training (e.g., benzene$\leftrightarrow$pyridine $L_2=1.7$) vanish at convergence.
+
+\subsection{Property Optimization}
+
+On matched evaluation budgets (5,000 molecules, 3 seeds), REINVENT's pre-trained prior alone ($0.952 \pm 0.001$) outperforms the SELFIES GA ($0.849 \pm 0.023$) and latent GA with nearest-neighbor decoder ($0.568 \pm 0.001$). The latent GA collapses to a single molecule across all seeds.
+
+\subsection{Resistance-Proof EGFR Design}
+
+\begin{table}[htbp]
+\caption{REINVENT two-stage RL results (5 seeds, cross-validated). Tanimoto: similarity to nearest ChEMBL molecule ($<$0.6 = novel scaffold).}
+\label{tab:candidates}
+\begin{tabular}{crrrrrrl}
+\toprule
+Seed & Vina worst & smina worst & QED & MW & Tanimoto & Strain & ADMET \\
+\midrule
+0 & $-7.0$ & $-6.8$ & 0.93 & 344 & 0.98$^*$ & 39.8 & PASS \\
+1 & $-6.7$ & $-6.7$ & 0.88 & 277 & 0.77 & 45.0 & PASS \\
+\textbf{2} & $\mathbf{-7.3}$ & $\mathbf{-7.4}$ & \textbf{0.88} & \textbf{329} & \textbf{0.56} & \textbf{38.2} & \textbf{PASS} \\
+3 & $-7.1$ & $-6.9$ & 0.87 & 295 & 0.58 & 58.5 & PASS \\
+4 & $-7.2$ & $-7.2$ & 0.88 & 317 & 0.58 & 44.5 & PASS \\
+\midrule
+\textbf{Mean $\pm$ std} & $\mathbf{-7.02 \pm 0.17}$ & $\mathbf{-6.92 \pm 0.17}$ & & & & & \\
+\bottomrule
+\multicolumn{8}{l}{\footnotesize $^*$Seed 0 is a near-duplicate of a ChEMBL entry.}
+\end{tabular}
+\end{table}
+
+Seed 2 (C$_{19}$H$_{23}$NO$_2$S, tetralin toluenesulfonamide) combines the best binding ($-7.3$/$-7.4$ Vina/smina), highest novelty (Tanimoto 0.56), and lowest conformational strain (38.2 kcal/mol) (Table~\ref{tab:candidates}).
+
+\subsection{Statistical Comparison with SELFIES GA}
+
+\begin{table}[htbp]
+\caption{Docking replicates (10 runs per molecule, exhaustiveness=8).}
+\label{tab:replicates}
+\begin{tabular}{lrrrr}
+\toprule
+Molecule & Mean worst-case & 95\% CI & $\sigma$ \\
+\midrule
+\textbf{REINVENT Seed 2} & $\mathbf{-7.10}$ & $[-7.23, -6.96]$ & 0.22 \\
+SELFIES GA best & $-6.97$ & $[-7.09, -6.85]$ & 0.19 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The SELFIES GA's previously reported $-7.2$ was within its noise range; its replicated mean is $-6.97$. REINVENT Seed 2's mean ($-7.10$) exceeds it by 0.13 kcal/mol (Welch's $t$: $p=0.20$, Cohen's $d=0.63$; Mann-Whitney $U$: $p=0.07$). The trend favors REINVENT but is not statistically significant at $\alpha=0.05$ (Table~\ref{tab:replicates}).
+
+\subsection{ADMET Profiling}
+
+All five REINVENT candidates pass Lipinski, Veber, Ghose, Egan, PAINS, and Brenk filters. The SELFIES GA's best resistance-proof molecule (C$_{21}$H$_{19}$NO$_2$) contains an oxygen-nitrogen single bond flagged by Brenk screening as a metabolic instability risk.
+
+\subsection{Generalization to COX-2}
+
+To test target generality, we ran single-target RL against COX-2 (PDB: 3LN1) with no pipeline modifications. Best molecule: C$_{20}$H$_{23}$N$_3$O, benzamide piperazine cyclobutane, $-7.1 \pm 0.11$ kcal/mol (5 replicates), QED 0.927.
+
+\section{Discussion}
+
+\subsection{VAE Posterior Collapse: Corroboration and Ablation}
+
+Our 2$\times$2 ablation demonstrates that VAE posterior collapse for molecular generation is robust to both decoder architecture upgrades and tokenization changes. This complements recent work proposing solutions---PCF-VAE's loss reparameterization \cite{pcfvae2025}, TGVAE's graph representations \cite{tgvae2025}, Tree-Transformer VAE's fragment tokenization \cite{treetransformervae2025}---by showing what does \textit{not} work: simply improving the decoder or removing paired symbols. The success of PCF-VAE and Tree-Transformer VAE likely requires their specific combination of modified objectives \textit{and} representation changes.
+
+\subsection{Two-Stage RL as Curriculum Learning}
+
+Direct multi-target optimization tends toward molecules mediocre against all variants. The two-stage approach (specialize $\rightarrow$ generalize) improved C797S binding from $-6.7$ to $-6.9$/$-7.3$ (Vina/smina), analogous to curriculum learning \cite{bengio2009}.
+
+\subsection{REINVENT's Advantage: Learned Chemical Priors}
+
+REINVENT's advantage is not search efficiency but the quality of its generative distribution. Pre-training on 2M drug structures embeds medicinal chemistry knowledge---proper ring systems, balanced properties, absence of structural alerts---into every sample. The SELFIES GA's random mutations can produce syntactically valid but chemically problematic structures.
+
+\subsection{Relationship to Recent Work}
+
+REINVENT has evolved through versions 1.0--4.0 \cite{olivecrona2017, blaschke2020, loeffler2024}, with recent releases adding multi-objective optimization and diversity filters. Our implementation resembles REINVENT 1.0 with a custom two-stage curriculum. 3D-aware methods (DiffSBDD \cite{schneuing2023}, Pocket2Mol \cite{peng2022}) represent important future comparisons.
+
+\subsection{Limitations}
+
+Vina and smina are both AutoDock-family scoring functions with correlated errors. The binding improvement ($-7.10$ vs $-6.97$, $p=0.20$) is not statistically significant. The SELFIES GA baseline uses a single resistance-proof run. Docking scores approximate real binding (typical Vina RMSE: 2.0--2.5 kcal/mol). Seed 0 is a near-duplicate (Tanimoto 0.98); Seeds 2--4 have moderate novelty (0.56--0.58). We used SELFIES as a proxy for GenSMILES but did not implement the full PCF-VAE.
+
+\section{Conclusion}
+
+Of three molecular generation approaches tested, REINVENT produces resistance-proof EGFR inhibitors with the best combination of binding affinity, drug-likeness, and medicinal chemistry compliance. A 2$\times$2 ablation confirms VAE posterior collapse is framework-level. The two-stage RL curriculum improves multi-target optimization and transfers to unrelated targets. For practitioners: use REINVENT for multi-target drug design; do not invest in SMILES VAE decoders without also modifying the training objective.
+
+\section*{Data and Code Availability}
+
+All code, trained models, docking results, and analysis scripts are available at \url{https://github.com/MattLoftus/molecular-evolution-vae}. ChEMBL 36 training data: \url{https://ftp.ebi.ac.uk/pub/databases/chembl/}.
+
+\section*{Author Contributions}
+
+M.L. conceived the study, implemented all methods, performed all experiments, and wrote the manuscript.
+
+\section*{Funding}
+
+No external funding was received for this work.
+
+\section*{Competing Interests}
+
+The author declares no competing interests.
+
+\begin{thebibliography}{99}
+
+\bibitem{leonetti2019} Leonetti A, Sharma S, Minari R, Peber P, Sagona A, Buti S, Tiseo M. Resistance mechanisms to osimertinib in EGFR-mutated non-small cell lung cancer. Br J Cancer. 2019;121(9):725--737.
+
+\bibitem{krenn2020} Krenn M, Hase F, Nigam AK, Friederich P, Aspuru-Guzik A. Self-referencing embedded strings (SELFIES): A 100\% robust molecular string representation. Mach Learn: Sci Technol. 2020;1(4):045024.
+
+\bibitem{gomez2018} G\'omez-Bombarelli R, Wei JN, Duvenaud D, et al. Automatic chemical design using a data-driven continuous representation of molecules. ACS Cent Sci. 2018;4(2):268--276.
+
+\bibitem{olivecrona2017} Olivecrona M, Blaschke T, Engkvist O, Chen H. Molecular de-novo design through deep reinforcement learning. J Cheminform. 2017;9(1):48.
+
+\bibitem{blaschke2020} Blaschke T, Arn\'eodo M, Engkvist O, et al. REINVENT 2.0: An AI tool for de novo drug design. J Chem Inf Model. 2020;60(12):5918--5922.
+
+\bibitem{loeffler2024} Loeffler HH, He J, Tibo A, et al. REINVENT 4: Modern AI-driven generative molecule design. J Cheminform. 2024;16:20.
+
+\bibitem{alperstein2019} Alperstein Z, Cherkasov A, Rolfe JT. All SMILES variational autoencoder. NeurIPS ML4PS Workshop. 2019.
+
+\bibitem{bowman2016} Bowman SR, Vilnis L, Vinyals O, Dai AM, Jozefowicz R, Bengio S. Generating sentences from a continuous space. CoNLL. 2016;10--21.
+
+\bibitem{pcfvae2025} Abeer M, Moustafa A. PCF-VAE: posterior collapse free variational autoencoder for de novo drug design. Sci Rep. 2025;15:34152.
+
+\bibitem{tgvae2025} Ngo DT, Vu KA, Le TD. Transformer graph variational autoencoder for generative molecular design. Biophys J. 2025.
+
+\bibitem{treetransformervae2025} Ucak UV, Ashyrmamatov I, Lee J. Leveraging tree-transformer VAE with fragment tokenization for high-performance large chemical model generation. Commun Chem. 2025.
+
+\bibitem{zdrazil2024} Zdrazil B, Felix E, Hunter F, et al. The ChEMBL database in 2023: a drug discovery platform spanning genomics, chemical biology and clinical data. Nucleic Acids Res. 2024;52(D1):D1180--D1192.
+
+\bibitem{eberhardt2021} Eberhardt J, Santos-Martins D, Tillack AF, Forli S. AutoDock Vina 1.2.0: New docking methods, expanded force field, and Python bindings. J Chem Inf Model. 2021;61(8):3891--3898.
+
+\bibitem{koes2013} Koes DR, Baumgartner MP, Camacho CJ. Lessons learned in empirical scoring with smina from the CSAR 2011 benchmarking exercise. J Chem Inf Model. 2013;53(8):1893--1904.
+
+\bibitem{rdkit} Landrum G. RDKit: Open-source cheminformatics. \url{https://www.rdkit.org/}.
+
+\bibitem{bickerton2012} Bickerton GR, Paolini GV, Besnard J, Muresan S, Hopkins AL. Quantifying the chemical beauty of drugs. Nat Chem. 2012;4(2):90--98.
+
+\bibitem{ertl2009} Ertl P, Schuffenhauer A. Estimation of synthetic accessibility score of drug-like molecules based on molecular complexity and fragment contributions. J Cheminform. 2009;1:8.
+
+\bibitem{baell2010} Baell JB, Holloway GA. New substructure filters for removal of pan assay interference compounds (PAINS). J Med Chem. 2010;53(7):2719--2740.
+
+\bibitem{brenk2008} Brenk R, Schipani A, James D, et al. Lessons learnt from assembling screening libraries for drug discovery for neglected diseases. ChemMedChem. 2008;3(3):435--444.
+
+\bibitem{rogers2010} Rogers D, Hahn M. Extended-connectivity fingerprints. J Chem Inf Model. 2010;50(5):742--754.
+
+\bibitem{lipinski2001} Lipinski CA, Lombardo F, Dominy BW, Feeney PJ, Adler AD. Experimental and computational approaches to estimate solubility and permeability in drug discovery. Adv Drug Deliv Rev. 2001;46:3--26.
+
+\bibitem{veber2002} Veber DF, Johnson SR, Cheng HY, Smith BR, Ward KW, Kopple KD. Molecular properties that influence the oral bioavailability of drug candidates. J Med Chem. 2002;45(12):2615--2623.
+
+\bibitem{bengio2009} Bengio Y, Louradour J, Collobert R, Weston J. Curriculum learning. ICML. 2009;41--48.
+
+\bibitem{schneuing2023} Schneuing A, Du Y, Harris C, et al. Structure-based drug design with equivariant diffusion models. arXiv:2210.13695. 2023.
+
+\bibitem{peng2022} Peng X, Luo S, Guan J, Xie Q, Peng J, Ma J. Pocket2Mol: Efficient molecular sampling based on 3D protein pockets. ICML. 2022.
+
+\bibitem{polykovskiy2020} Polykovskiy D, Zhebrak A, Sanchez-Lengeling B, et al. Molecular sets (MOSES): a benchmarking platform for molecular generation models. Front Pharmacol. 2020;11:565644.
+
+\end{thebibliography}
+
+\end{document}

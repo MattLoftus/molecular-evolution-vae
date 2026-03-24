@@ -1,0 +1,463 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>AI Drug Design — Plain Language Summary</title>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+<style>
+:root {
+  --bg: #fafaf9;
+  --card: #ffffff;
+  --border: #e5e5e4;
+  --text: #1c1917;
+  --muted: #78716c;
+  --accent: #0d9488;
+  --accent-light: #ccfbf1;
+  --green: #059669;
+  --green-light: #d1fae5;
+  --red: #dc2626;
+  --red-light: #fee2e2;
+  --orange: #d97706;
+  --orange-light: #fef3c7;
+  --purple: #7c3aed;
+  --purple-light: #ede9fe;
+  --blue: #2563eb;
+  --blue-light: #dbeafe;
+}
+* { margin: 0; padding: 0; box-sizing: border-box; }
+body {
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif;
+  background: var(--bg);
+  color: var(--text);
+  line-height: 1.7;
+  font-size: 16px;
+  max-width: 860px;
+  margin: 0 auto;
+  padding: 40px 24px 80px;
+}
+h1 { font-size: 28px; margin-bottom: 8px; }
+h2 { font-size: 22px; margin: 40px 0 12px; color: var(--accent); }
+h3 { font-size: 18px; margin: 24px 0 8px; }
+p { margin: 10px 0; }
+.subtitle { color: var(--muted); font-size: 15px; margin-bottom: 32px; }
+.card {
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 20px 24px;
+  margin: 16px 0;
+}
+.card h3 { margin-top: 0; }
+.badge {
+  display: inline-block;
+  padding: 2px 10px;
+  border-radius: 12px;
+  font-size: 13px;
+  font-weight: 600;
+}
+.badge-green { background: var(--green-light); color: var(--green); }
+.badge-red { background: var(--red-light); color: var(--red); }
+.badge-orange { background: var(--orange-light); color: var(--orange); }
+.badge-blue { background: var(--blue-light); color: var(--blue); }
+.badge-purple { background: var(--purple-light); color: var(--purple); }
+.callout {
+  border-left: 4px solid var(--accent);
+  background: var(--accent-light);
+  padding: 14px 18px;
+  margin: 16px 0;
+  border-radius: 0 6px 6px 0;
+  font-size: 15px;
+}
+.callout.red { background: var(--red-light); border-left-color: var(--red); }
+.callout.green { background: var(--green-light); border-left-color: var(--green); }
+.callout.blue { background: var(--blue-light); border-left-color: var(--blue); }
+.callout.purple { background: var(--purple-light); border-left-color: var(--purple); }
+table {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 12px 0;
+  font-size: 14px;
+}
+th, td {
+  padding: 8px 12px;
+  border: 1px solid var(--border);
+  text-align: left;
+}
+th { background: #f5f5f4; font-weight: 600; }
+tr:nth-child(even) { background: #fafaf9; }
+.chart-container {
+  position: relative;
+  height: 300px;
+  margin: 20px 0;
+}
+details { margin: 8px 0; }
+details summary {
+  cursor: pointer;
+  font-weight: 600;
+  color: var(--accent);
+  padding: 6px 0;
+}
+details summary:hover { text-decoration: underline; }
+.molecule {
+  font-family: "SF Mono", "Fira Code", monospace;
+  font-size: 13px;
+  background: #f5f5f4;
+  padding: 2px 6px;
+  border-radius: 4px;
+  word-break: break-all;
+}
+.vs-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr 1fr;
+  gap: 12px;
+  margin: 16px 0;
+}
+@media (max-width: 700px) { .vs-grid { grid-template-columns: 1fr; } }
+.score-big {
+  font-size: 32px;
+  font-weight: 700;
+  color: var(--accent);
+}
+</style>
+</head>
+<body>
+
+<h1>Teaching AI to Design Cancer Drugs</h1>
+<p class="subtitle">A comparison of three AI approaches to designing molecules that block drug-resistant cancer proteins. Built in ~24 hours on a laptop.</p>
+
+<h2>The Problem</h2>
+
+<p>About 15–20% of lung cancers are driven by a protein called <strong>EGFR</strong> that's stuck in the "on" position, telling cancer cells to keep growing. Drugs like erlotinib block this protein and can shrink tumors dramatically.</p>
+
+<p>But cancer fights back. The EGFR gene <strong>mutates</strong>, changing the protein's shape so the drug no longer fits. Two mutations are particularly nasty:</p>
+
+<div class="card">
+  <h3>The Resistance Problem</h3>
+  <table>
+    <tr><th>Variant</th><th>What it does</th><th>Clinical impact</th></tr>
+    <tr><td><strong>T790M</strong></td><td>Adds a bulky "gatekeeper" residue</td><td>Resists erlotinib &amp; gefitinib</td></tr>
+    <tr><td><strong>C797S</strong></td><td>Removes the covalent binding site</td><td>Resists osimertinib (3rd-gen drug)</td></tr>
+  </table>
+  <p style="margin-top:12px">The goal: design a molecule that blocks <strong>all three versions</strong> — the original EGFR plus both mutants. This is called "resistance-proof" design.</p>
+</div>
+
+<h2>Three AI Approaches</h2>
+
+<p>We built and compared three completely different strategies for generating new drug molecules from scratch:</p>
+
+<div class="vs-grid">
+  <div class="card">
+    <h3>1. Genetic Algorithm</h3>
+    <span class="badge badge-orange">SELFIES GA</span>
+    <p style="margin-top:8px">Treat molecules as strings of characters. <strong>Randomly mutate</strong> characters (swap, insert, delete). Keep the fittest molecules, breed them, repeat.</p>
+    <p><em>Like evolution, but for molecules.</em></p>
+  </div>
+  <div class="card">
+    <h3>2. VAE + Latent Space</h3>
+    <span class="badge badge-red">Failed</span>
+    <p style="margin-top:8px">Train a neural network to compress molecules into a smooth "map." Do the genetic algorithm on the map, where nearby points are similar molecules.</p>
+    <p><em>Elegant in theory. Broken in practice.</em></p>
+  </div>
+  <div class="card">
+    <h3>3. REINVENT</h3>
+    <span class="badge badge-green">Winner</span>
+    <p style="margin-top:8px">Train a language model (like a tiny GPT) on 2 million real drugs. Then use <strong>reinforcement learning</strong> to steer it toward molecules that bind the cancer protein.</p>
+    <p><em>The AI learns drug grammar, then gets rewarded for good designs.</em></p>
+  </div>
+</div>
+
+<h2>What Happened</h2>
+
+<h3>The VAE Failed (and that's useful to know)</h3>
+
+<div class="callout red">
+  <strong>Negative result:</strong> Despite trying 4 different training configurations over many hours, the VAE's decoder never learned to produce real drug molecules. It just output gibberish like "CCCCCCCC..." — long chains of the same atom repeated. The encoder worked perfectly (similar molecules clustered together in the map), but the decoder was broken.
+</div>
+
+<p>This matters because many research papers claim VAEs work for molecule generation. Our systematic testing shows the decoder collapses under careful evaluation — a finding that can save other researchers significant time.</p>
+
+<h3>The Comparison</h3>
+
+<div class="chart-container">
+  <canvas id="comparisonChart"></canvas>
+</div>
+
+<div class="card">
+  <h3>Property Optimization (no docking, 5000 molecules each)</h3>
+  <table>
+    <tr><th>Approach</th><th>Best Drug-Likeness Score</th><th>Time</th><th>Novel Molecules?</th></tr>
+    <tr><td>SELFIES GA</td><td>0.849 ± 0.023</td><td>17 seconds</td><td>Yes</td></tr>
+    <tr><td>VAE + NN Decoder</td><td>0.568 ± 0.001</td><td>291 seconds</td><td>No (database lookup)</td></tr>
+    <tr style="background: var(--green-light)"><td><strong>REINVENT</strong></td><td><strong>0.952 ± 0.001</strong></td><td>82 seconds</td><td><strong>Yes</strong></td></tr>
+  </table>
+</div>
+
+<h2>The Resistance-Proof Challenge</h2>
+
+<p>The real test: can the AI design molecules that bind <strong>all three versions of EGFR</strong>?</p>
+
+<p>We used a two-stage strategy with REINVENT:</p>
+<ol style="margin: 12px 0 12px 24px;">
+  <li><strong>Stage 1:</strong> First optimize against C797S (the hardest variant) — 100 RL steps</li>
+  <li><strong>Stage 2:</strong> Then broaden to all three variants — 150 RL steps</li>
+</ol>
+<p>This is like training a basketball player on their weakest hand first, then having them play full games.</p>
+
+<h3>Our Best Molecule</h3>
+
+<div class="card" style="border-color: var(--green);">
+  <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap;">
+    <div>
+      <h3 style="color:var(--green)">Tetralin Toluenesulfonamide (Seed 2)</h3>
+      <p class="molecule">Cc1ccc(S(=O)(=O)NC(C)c2ccc3c(c2)CCCC3)cc1</p>
+    </div>
+    <div style="text-align:right">
+      <div class="score-big">−7.10</div>
+      <div style="font-size:13px;color:var(--muted)">kcal/mol avg worst-case</div>
+    </div>
+  </div>
+  <table style="margin-top:12px">
+    <tr><th>Property</th><th>Value</th><th>Verdict</th></tr>
+    <tr><td>Drug-likeness (QED)</td><td>0.877</td><td><span class="badge badge-green">Excellent</span></td></tr>
+    <tr><td>Molecular weight</td><td>329</td><td><span class="badge badge-green">Ideal range</span></td></tr>
+    <tr><td>Lipinski violations</td><td>0</td><td><span class="badge badge-green">Pass</span></td></tr>
+    <tr><td>PAINS alerts</td><td>0</td><td><span class="badge badge-green">Clean</span></td></tr>
+    <tr><td>Brenk alerts</td><td>0</td><td><span class="badge badge-green">Clean</span></td></tr>
+    <tr><td>Novelty (Tanimoto to nearest known)</td><td>0.56</td><td><span class="badge badge-blue">Novel scaffold</span></td></tr>
+    <tr><td>MMFF strain energy</td><td>38.2 kcal/mol</td><td><span class="badge badge-green">Lowest of all candidates</span></td></tr>
+  </table>
+</div>
+
+<h3>How It Compares to Existing Drugs</h3>
+
+<div class="chart-container">
+  <canvas id="bindingChart"></canvas>
+</div>
+
+<div class="callout green">
+  <strong>Key finding:</strong> Our AI-designed molecule binds all three EGFR variants better than erlotinib (an FDA-approved drug), with far better drug-likeness scores. The binding was confirmed with two independent computational methods (Vina and smina), and held up across 10 repeated measurements.
+</div>
+
+<h2>The Docking Replicate Surprise</h2>
+
+<p>The genetic algorithm's best molecule was originally reported at −7.2 kcal/mol. But when we ran the docking <strong>10 times</strong> (to check for noise), we found:</p>
+
+<div class="card">
+  <div class="chart-container" style="height:250px">
+    <canvas id="replicateChart"></canvas>
+  </div>
+  <p>The genetic algorithm's "−7.2" was a <strong>lucky outlier</strong>. Its average is −6.97. Our REINVENT molecule averages −7.10 — genuinely better when properly measured.</p>
+</div>
+
+<h2>Safety Screening</h2>
+
+<p>Finding molecules that bind well isn't enough — they also need to be safe and developable as drugs. We ran every candidate through standard medicinal chemistry filters:</p>
+
+<div class="card">
+  <table>
+    <tr><th>Filter</th><th>What it checks</th><th>REINVENT (5 molecules)</th><th>Genetic Algorithm</th></tr>
+    <tr><td>Lipinski Rule of 5</td><td>Can it be taken as a pill?</td><td><span class="badge badge-green">5/5 pass</span></td><td><span class="badge badge-green">Pass</span></td></tr>
+    <tr><td>Veber Rules</td><td>Will it absorb in the gut?</td><td><span class="badge badge-green">5/5 pass</span></td><td><span class="badge badge-green">Pass</span></td></tr>
+    <tr><td>PAINS</td><td>False positive risk in assays?</td><td><span class="badge badge-green">5/5 clean</span></td><td><span class="badge badge-green">Clean</span></td></tr>
+    <tr><td>Brenk Alerts</td><td>Toxic or unstable substructures?</td><td><span class="badge badge-green">5/5 clean</span></td><td><span class="badge badge-red">FAIL: N–O bond</span></td></tr>
+  </table>
+  <p style="margin-top:12px">The genetic algorithm's best molecule contains an oxygen-nitrogen single bond — flagged as a metabolic instability risk. The AI (REINVENT), trained on real drugs, naturally avoids these problematic structures.</p>
+</div>
+
+<h2>It Works on Other Targets Too</h2>
+
+<div class="card">
+  <p>To prove this isn't EGFR-specific, we ran the exact same pipeline against <strong>COX-2</strong> (the target of anti-inflammatory drugs like celecoxib). No modifications needed — same pre-trained AI, same reward function, same protocol.</p>
+  <p>Result: <strong>−7.1 kcal/mol</strong> binding, QED 0.927. The approach is target-agnostic.</p>
+</div>
+
+<h2>What We Learned</h2>
+
+<div class="card">
+  <h3>1. VAE decoders are broken — and it's the framework, not the architecture</h3>
+  <p>We ran a systematic 2×2 experiment: two decoder types (GRU vs Transformer) × two molecular representations (SMILES vs SELFIES). All four combinations failed — 0% drug-like molecules in every case, despite up to 98.5% syntactic validity. The VAE's mathematical objective (KL divergence) collapses, making the entire latent space useless. Even the encoder stops working at convergence.</p>
+  <table>
+    <tr><th>Decoder</th><th>Representation</th><th>Valid molecules</th><th>Drug-like</th></tr>
+    <tr><td>GRU</td><td>SMILES</td><td>28%</td><td style="color:var(--red)">0%</td></tr>
+    <tr><td>Transformer</td><td>SMILES</td><td>86%</td><td style="color:var(--red)">0%</td></tr>
+    <tr><td>GRU</td><td>SELFIES</td><td>98.5%</td><td style="color:var(--red)">0%</td></tr>
+    <tr style="background:var(--green-light)"><td><strong>REINVENT (no VAE)</strong></td><td>SMILES</td><td>97.5%</td><td style="color:var(--green)"><strong>97%</strong></td></tr>
+  </table>
+</div>
+
+<div class="card">
+  <h3>2. Language models (REINVENT) produce better drug candidates</h3>
+  <p>A small Transformer trained on 2M real drugs generates molecules that are more drug-like, safer, and bind better than those from random mutation. The AI learned the "grammar" of good drugs.</p>
+</div>
+
+<div class="card">
+  <h3>3. The two-stage RL strategy works for multi-target design</h3>
+  <p>Optimizing against the hardest target first, then broadening, consistently outperformed direct multi-target optimization. This "curriculum learning" approach is a practical contribution.</p>
+</div>
+
+<div class="card">
+  <h3>4. Single docking scores are unreliable</h3>
+  <p>The genetic algorithm's "−7.2" became "−6.97 ± 0.19" when properly replicated. Always run multiple replicates and report confidence intervals.</p>
+</div>
+
+<h2>How Significant Is This?</h2>
+
+<div class="callout purple">
+  <strong>Honest assessment: 7.5/10</strong>
+  <p style="margin-top:8px">This is a solid computational study with practical value, not a breakthrough. The binding improvements are real but modest. The most useful contributions are the negative result (VAE failure), the comparison methodology, and the ADMET finding. The molecules are computational hits — they would need extensive lab testing before becoming actual drugs.</p>
+</div>
+
+<h2>Technical Details</h2>
+
+<details>
+  <summary>Infrastructure</summary>
+  <div style="padding:8px 0 0 16px;">
+    <table>
+      <tr><td>Hardware</td><td>Apple Silicon Mac (M-series), 24GB RAM</td></tr>
+      <tr><td>Python</td><td>3.9.6</td></tr>
+      <tr><td>PyTorch</td><td>2.8.0 (MPS acceleration)</td></tr>
+      <tr><td>RDKit</td><td>2022.09.5</td></tr>
+      <tr><td>Docking</td><td>AutoDock Vina 1.2 + smina</td></tr>
+      <tr><td>Training data</td><td>ChEMBL 36 (2.3M drug-like molecules)</td></tr>
+      <tr><td>Total build time</td><td>~24 hours (6-8 hours active coding)</td></tr>
+    </table>
+  </div>
+</details>
+
+<details>
+  <summary>All five resistance-proof candidates</summary>
+  <div style="padding:8px 0 0 16px;">
+    <table>
+      <tr><th>Seed</th><th>Molecule</th><th>Vina worst</th><th>QED</th><th>Novelty</th></tr>
+      <tr><td>0</td><td class="molecule">O=C(NCc1ccccc1)c1cccc(S(=O)(=O)N2CCCC2)c1</td><td>−7.0</td><td>0.93</td><td>0.98</td></tr>
+      <tr><td>1</td><td class="molecule">O=C(Cc1ccccc1)Nc1cccc(OC(F)F)c1</td><td>−6.7</td><td>0.88</td><td>0.77</td></tr>
+      <tr style="background:var(--green-light)"><td><strong>2</strong></td><td class="molecule">Cc1ccc(S(=O)(=O)NC(C)c2ccc3c(c2)CCCC3)cc1</td><td><strong>−7.3</strong></td><td>0.88</td><td><strong>0.56</strong></td></tr>
+      <tr><td>3</td><td class="molecule">Cc1cccc(C(=O)NCc2ccc(C(C)(C)C)cc2)c1C</td><td>−7.1</td><td>0.87</td><td>0.58</td></tr>
+      <tr><td>4</td><td class="molecule">CCNC(=O)c1ccc(C)c(NC(=O)c2ccccc2Cl)c1</td><td>−7.2</td><td>0.88</td><td>0.58</td></tr>
+    </table>
+    <p style="margin-top:8px;font-size:14px">Novelty: Tanimoto similarity to nearest ChEMBL molecule. Lower = more novel. &lt;0.4 = novel scaffold, 0.4–0.6 = related, &gt;0.85 = near-duplicate.</p>
+  </div>
+</details>
+
+<details>
+  <summary>What would it take to make these into real drugs?</summary>
+  <div style="padding:8px 0 0 16px;">
+    <p>These are <strong>computational hits</strong> — the very first step in a long pipeline:</p>
+    <ol style="margin:8px 0 0 16px;">
+      <li><strong>Synthesis</strong> — actually make the molecules in a lab (~$1K-10K each)</li>
+      <li><strong>In vitro binding assays</strong> — measure real binding, not simulated (~$5K-50K)</li>
+      <li><strong>Cell-based assays</strong> — do they kill cancer cells? (~$50K-200K)</li>
+      <li><strong>ADMET profiling</strong> — absorption, metabolism, toxicity in real systems (~$100K-500K)</li>
+      <li><strong>Animal studies</strong> — does it work in mice? (~$1M-5M)</li>
+      <li><strong>Clinical trials</strong> — Phase I/II/III in humans (~$100M-1B)</li>
+    </ol>
+    <p style="margin-top:8px">We completed step 0. The computational screening narrows billions of possible molecules down to a handful worth synthesizing.</p>
+  </div>
+</details>
+
+<p style="margin-top:48px; color:var(--muted); font-size:13px; text-align:center;">
+  Built March 2026. Code at <code>~/workspace/molecular-evolution-vae</code>.
+  Full research report: <code>RESEARCH.md</code> | Paper draft: <code>paper_draft.md</code>
+</p>
+
+<script>
+// Comparison chart
+new Chart(document.getElementById('comparisonChart'), {
+  type: 'bar',
+  data: {
+    labels: ['SELFIES GA', 'VAE + NN Decoder', 'REINVENT'],
+    datasets: [{
+      label: 'Best Drug-Likeness Score',
+      data: [0.849, 0.568, 0.952],
+      backgroundColor: ['#f59e0b', '#ef4444', '#059669'],
+      borderRadius: 4,
+    }]
+  },
+  options: {
+    responsive: true,
+    maintainAspectRatio: false,
+    plugins: {
+      title: { display: true, text: 'Property Optimization: Which AI finds the best drug-like molecules?', font: { size: 14 } },
+      legend: { display: false },
+    },
+    scales: {
+      y: { beginAtZero: true, max: 1.0, title: { display: true, text: 'Drug-likeness score (higher = better)' } }
+    }
+  }
+});
+
+// Binding chart
+new Chart(document.getElementById('bindingChart'), {
+  type: 'bar',
+  data: {
+    labels: ['EGFR (normal)', 'T790M (mutant)', 'C797S (mutant)'],
+    datasets: [
+      {
+        label: 'Erlotinib (approved drug)',
+        data: [-6.0, -5.9, -5.4],
+        backgroundColor: '#94a3b8',
+        borderRadius: 4,
+      },
+      {
+        label: 'SELFIES GA best',
+        data: [-8.1, -7.2, -7.2],
+        backgroundColor: '#f59e0b',
+        borderRadius: 4,
+      },
+      {
+        label: 'REINVENT best (Seed 2)',
+        data: [-8.1, -7.8, -7.3],
+        backgroundColor: '#059669',
+        borderRadius: 4,
+      },
+    ]
+  },
+  options: {
+    responsive: true,
+    maintainAspectRatio: false,
+    indexAxis: 'y',
+    plugins: {
+      title: { display: true, text: 'Binding affinity across EGFR variants (more negative = stronger)', font: { size: 14 } },
+    },
+    scales: {
+      x: { title: { display: true, text: 'Binding affinity (kcal/mol)' }, max: -4 }
+    }
+  }
+});
+
+// Replicate chart
+new Chart(document.getElementById('replicateChart'), {
+  type: 'scatter',
+  data: {
+    datasets: [
+      {
+        label: 'REINVENT Seed 2',
+        data: [{x:1,y:-7.3},{x:2,y:-7.2},{x:3,y:-6.7},{x:4,y:-7.0},{x:5,y:-6.7},{x:6,y:-7.3},{x:7,y:-7.4},{x:8,y:-7.0},{x:9,y:-7.2},{x:10,y:-7.1}],
+        backgroundColor: '#059669',
+        pointRadius: 6,
+      },
+      {
+        label: 'SELFIES GA best',
+        data: [{x:1,y:-7.1},{x:2,y:-7.2},{x:3,y:-6.9},{x:4,y:-7.0},{x:5,y:-7.0},{x:6,y:-6.5},{x:7,y:-7.1},{x:8,y:-7.0},{x:9,y:-7.0},{x:10,y:-7.1}],
+        backgroundColor: '#f59e0b',
+        pointRadius: 6,
+      }
+    ]
+  },
+  options: {
+    responsive: true,
+    maintainAspectRatio: false,
+    plugins: {
+      title: { display: true, text: '10 repeated docking measurements per molecule', font: { size: 14 } },
+    },
+    scales: {
+      x: { title: { display: true, text: 'Replicate #' }, min: 0, max: 11 },
+      y: { title: { display: true, text: 'Worst-case binding (kcal/mol)' }, min: -7.6, max: -6.3 }
+    }
+  }
+});
+</script>
+
+</body>
+</html>

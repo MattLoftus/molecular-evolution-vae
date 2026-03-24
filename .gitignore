@@ -1,0 +1,17 @@
+venv/
+data/chembl/
+data/models/
+data/smina
+data/vina
+__pycache__/
+*.pyc
+.DS_Store
+results/
+web/node_modules/
+web/dist/
+submission/sn-template/
+submission/*.aux
+submission/*.log
+submission/*.out
+submission/*.synctex*
+/tmp/
